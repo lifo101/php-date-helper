@@ -3,117 +3,82 @@
 namespace Lifo\PhpDateHelper;
 
 use DateInterval;
-use DateTime;
+use DateTimeImmutable;
+use DateTimeInterface;
 use DateTimeZone;
 
-/**
- * @deprecated Use ImmutableDateHelper and capture the returned dates.
- *             DateHelper will return immutable dates starting in 3.0.
- */
 class DateHelper
 {
     /**
-     * Create a DateTime object based on the time given. If it's invalid a default DateTime object of today's
-     * date will be returned instead.
-     *
-     * @param DateTime|int|string|null $when
-     * @param DateTimeZone|null        $tz
-     *
-     * @return DateTime
+     * Create an immutable date from the given value, falling back to the current date and time.
+     * Date objects retain their timezone and fractional seconds.
      */
-    public static function create(DateTime|int|string|null $when = null, ?DateTimeZone $tz = null): DateTime
+    public static function create(DateTimeInterface|int|string|null $when = null, ?DateTimeZone $tz = null): DateTimeImmutable
     {
-        if ($when instanceof DateTime) {
-            // todo; should this be cloned?
+        if ($when instanceof DateTimeImmutable) {
             return $when;
         }
+        if ($when instanceof DateTimeInterface) {
+            return DateTimeImmutable::createFromInterface($when);
+        }
 
+        $when ??= 'now';
         if (is_numeric($when)) {
             $when = '@' . $when;
         }
 
-        $dt = date_create($when, $tz);
-        if (!$dt) {
-            $dt = new Datetime;
-        }
-
-        // must explicitly set timezone if a unix timestamp was given
+        $dt = date_create_immutable($when, $tz) ?: new DateTimeImmutable();
+        // A Unix timestamp carries its own timezone, so apply the requested timezone afterward.
         if ($tz && str_starts_with($when, '@')) {
-            $dt->setTimezone($tz);
+            $dt = $dt->setTimezone($tz);
         }
 
         return $dt;
     }
 
     /**
-     * Return the Sunday of the date given.
-     *
-     * @param DateTime|int|string|null $when
-     * @param DateTimeZone|null        $tz
-     *
-     * @return DateTime
+     * Return Sunday at midnight for the week containing the given date.
      */
-    public static function sunday(DateTime|int|string|null $when = null, ?DateTimeZone $tz = null): DateTime
+    public static function sunday(DateTimeInterface|int|string|null $when = null, ?DateTimeZone $tz = null): DateTimeImmutable
     {
         $dt = self::create($when, $tz)->setTime(0, 0);
         // if you 'last sunday' when we're already on sunday it'll skip back 1 more week
         if ($dt->format('w') !== '0') {
-            $dt->modify('last sunday');
+            $dt = $dt->modify('last sunday');
         }
         return $dt;
     }
 
     /**
-     * Return the Saturday of the date given.
-     *
-     * @param DateTime|int|string|null $when
-     * @param DateTimeZone|null        $tz
-     *
-     * @return DateTime
+     * Return Saturday at midnight for the week containing the given date.
      */
-    public static function saturday(DateTime|int|string|null $when = null, ?DateTimeZone $tz = null): DateTime
+    public static function saturday(DateTimeInterface|int|string|null $when = null, ?DateTimeZone $tz = null): DateTimeImmutable
     {
         return self::sunday($when, $tz)->modify('6 days');
     }
 
     /**
-     * Return a cloned instance of the date provided. Helper so user code doesn't have to clone and use the object in
-     * two separate statements.
-     *
-     * @param DateTime|int|string|null $dt
-     *
-     * @return DateTime
+     * Return a distinct immutable date with the same value.
      */
-    public static function copy(DateTime|int|string|null $dt): DateTime
+    public static function copy(DateTimeInterface|int|string|null $dt): DateTimeImmutable
     {
         return clone self::create($dt);
     }
 
     /**
-     * Returns -1,0,1 if left date is less than, equal or greater than the right.
-     *
-     * @param DateTime|integer|string $left
-     * @param DateTime|integer|string $right
-     *
-     * @return int
+     * Return -1, 0, or 1 when the left date is earlier than, equal to, or later than the right date.
      */
-    public static function cmp(DateTime|int|string $left, DateTime|int|string $right): int
+    public static function cmp(DateTimeInterface|int|string $left, DateTimeInterface|int|string $right): int
     {
-        $left = self::create($left);
-        $right = self::create($right);
-        if ($left == $right) return 0;
-        return $left < $right ? -1 : 1;
+        return self::create($left) <=> self::create($right);
     }
 
     /**
-     * Snap the timestamp given to the interval specified.
+     * Snap the given date to the next interval boundary.
      *
-     * @param DateTime|int|string|null $dt
-     * @param int                      $interval Interval, in seconds
-     *
-     * @return DateTime
+     * @param int $interval Interval, in seconds
      */
-    public static function snap(DateTime|int|string|null $dt, int $interval = 300): DateTime
+    public static function snap(DateTimeInterface|int|string|null $dt, int $interval = 300): DateTimeImmutable
     {
         $dt = self::create($dt);
         $time = $dt->getTimestamp();
@@ -121,49 +86,32 @@ class DateHelper
     }
 
     /**
-     * Return a date string based on the date given. If the date given is null|false, null is returned.
-     *
-     * @param DateTime|int|string|null $when
-     * @param DateTimeZone|null        $tz
-     * @param string                   $format
-     *
-     * @return null|string
+     * Format the given date, or return null for an empty value.
      */
-    public static function toDateString(DateTime|int|string|null $when = null, ?DateTimeZone $tz = null, string $format = DATE_RFC3339): ?string
+    public static function toDateString(DateTimeInterface|int|string|null $when = null, ?DateTimeZone $tz = null, string $format = DATE_RFC3339): ?string
     {
         return $when ? self::create($when, $tz)->format($format) : null;
     }
 
     /**
-     * Returns true if the date value given looks like a date string. Does a very minimal check on the string format.
-     * If a DateTime object is given always returns true
-     *
-     * @param DateTime|int|string|null $when
-     *
-     * @return bool
+     * Check whether the value is a date object or starts with a date in YYYY-MM-DD format.
      */
-    public static function isDateLike(DateTime|int|string|null $when): bool
+    public static function isDateLike(DateTimeInterface|int|string|null $when): bool
     {
-        if (!$when) return false;
-        return $when instanceof DateTime || preg_match('/^\d\d\d\d-\d\d-\d\d(T?\d\d:\d\d:\d\d)?/', $when);
+        if (!$when) {
+            return false;
+        }
+        return $when instanceof DateTimeInterface || preg_match('/^\d\d\d\d-\d\d-\d\d(T?\d\d:\d\d:\d\d)?/', $when);
     }
 
     /**
      * Returns a human readable expression of the date interval given up to the total $parts specified.
      * Seconds are NOT included if years,mon or days are present.
-     *
-     * @param DateInterval|DateTime|int|string|null $interval The date or interval to convert
-     * @param int                                   $parts    Number of interval parts to include.
-     *
-     * @return string
      */
-    public static function timeAgo(DateInterval|DateTime|int|string|null $interval, int $parts = 3): string
+    public static function timeAgo(DateInterval|DateTimeInterface|int|string|null $interval, int $parts = 3): string
     {
         if (!$interval instanceof DateInterval) {
-            if (!$interval instanceof DateTime) {
-                $interval = self::create($interval);
-            }
-            $interval = $interval->diff(new DateTime('now'));
+            $interval = self::create($interval)->diff(new DateTimeImmutable());
         }
 
         $format = [];
@@ -189,27 +137,18 @@ class DateHelper
     }
 
     /**
-     * Returns a short time value depending on how long ago it was to the current time
+     * Format a date based on whether it falls on the reference date, in the same year, or in another year.
      *
-     * @param DateTime|int|string|null $time       The time to convert
-     * @param string|null              $now        If null, the current time is used
-     * @param array|null               $format     An array of formats to use for each time period.
-     *                                             The keys are the time periods, and the values are the formats.
-     *                                             The default is:
-     *                                             <code>[
-     *                                             'today' => 'g:i a',
-     *                                             'year'  => 'M j',
-     *                                             'other' => 'm/d/Y',
-     *                                             ]</code>
-     *
-     * @return string
+     * @param array|null $format Optional formats keyed by 'today', 'year', and 'other'.
      */
-    public static function timeWhen(DateTime|int|string|null $time, ?string $now = null, ?array $format = null): string
+    public static function timeWhen(DateTimeInterface|int|string|null $time, DateTimeInterface|string|null $now = null, ?array $format = null): string
     {
-        if (!($time instanceof DateTime)) {
-            $time = date_create((string)$time) ?: date_create();
-        }
-        $now = date_create($now ?? 'now');
+        $time = $time instanceof DateTimeInterface
+            ? self::create($time)
+            : (date_create_immutable((string)$time) ?: new DateTimeImmutable());
+        $now = $now instanceof DateTimeInterface
+            ? self::create($now)
+            : new DateTimeImmutable($now ?? 'now');
 
         $format = array_replace([
             'today' => 'g:i a',
@@ -218,9 +157,9 @@ class DateHelper
         ], $format ?? []);
 
         $fmt = match (true) {
-            $time->format('Y-m-d') == $now->format('Y-m-d') => $format['today'], // TODAY: "3:00p"
-            $time->format('Y') == $now->format('Y') => $format['year'], // THIS YEAR: "Jan 1"
-            default => $format['other'], // ANOTHER YEAR: "1/1/2022"
+            $time->format('Y-m-d') == $now->format('Y-m-d') => $format['today'],
+            $time->format('Y') == $now->format('Y') => $format['year'],
+            default => $format['other'],
         };
         return $time->format($fmt);
     }
