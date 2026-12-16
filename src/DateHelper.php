@@ -6,6 +6,10 @@ use DateInterval;
 use DateTime;
 use DateTimeZone;
 
+/**
+ * @deprecated Use ImmutableDateHelper and capture the returned dates.
+ *             DateHelper will return immutable dates starting in 3.0.
+ */
 class DateHelper
 {
     /**
@@ -53,7 +57,7 @@ class DateHelper
     {
         $dt = self::create($when, $tz)->setTime(0, 0);
         // if you 'last sunday' when we're already on sunday it'll skip back 1 more week
-        if ($dt->format('w') != 0) {
+        if ($dt->format('w') !== '0') {
             $dt->modify('last sunday');
         }
         return $dt;
